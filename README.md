@@ -1,8 +1,10 @@
-# Modular ESP32 Game Framework - Asteroids Example 🚀
+# AstroLib - Cross-Platform Arduino Game Framework 🚀
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**A highly adaptable game development library for ESP32, demonstrated via a classic Asteroids clone.** This project aims to provide a flexible framework for creating simple 2D games on ESP32 using various displays, input methods, and optional audio.
+**A highly adaptable game development library for Arduino-compatible boards, demonstrated via a classic Asteroids clone.** This project aims to provide a flexible framework for creating simple 2D games on a wide range of boards using various displays, input methods, and optional audio.
+
+The current core provides a functional Asteroids game using an SSD1306 OLED display and an analog joystick, and is designed to run on **ESP32, ESP8266, AVR-based Arduinos (Uno, Nano, Mega), and other Arduino-compatible boards**.
 
 The current core provides a functional Asteroids game using an SSD1306 OLED display and an analog joystick.
 
@@ -29,6 +31,10 @@ The goal is to evolve this library into a mini-framework where core game logic i
 *   ✅ Asteroids break into smaller fragments.
 *   ✅ Basic scoring and lives system.
 *   ✅ Wave progression (simple difficulty increase).
+*   ✅ **Cross-platform:** Works on ESP32, ESP8266, AVR Arduino (Uno/Nano/Mega), and more.
+*   ✅ **AstroMath:** Built-in math library (no `<cmath>` dependency) — works on all boards.
+*   ✅ **Cross-platform storage:** High score saved via Preferences (ESP32), EEPROM (AVR), or gracefully skipped on unsupported boards.
+*   ✅ **Cross-platform audio:** `tone()`/`noTone()` supported where available; no-op stub on unsupported boards.
 
 ## Roadmap 🗺️
 
@@ -52,7 +58,7 @@ This outlines the planned development path. Checked items are implemented in the
 *   [x] Concrete Analog Joystick Implementation (now with variable intensity)
 *   [x] Add support for Digital Buttons (GPIO) mapping to Fire action
 *   [x] Add support for Digital Buttons (GPIO) mapping to Hyperspace action
-*   [ ] Support for other analog inputs (e.g., potentiometers)
+*   [ ] Support for other analog inputs (e.g., potentiometers, buttons, etc.)
 
 **Audio Engine:**
 *   [ ] Abstract Audio Output Interface (Play tone, Play SFX)
@@ -77,18 +83,30 @@ This outlines the planned development path. Checked items are implemented in the
 **Technical Improvements:**
 *   [ ] Replace `delay()` calls with non-blocking timers (e.g., for wave transitions, debounce)
 *   [ ] Code optimization for performance/memory usage.
-*   [ ] Improved code documentation (inline comments, Doxygen?).
+*   [x] Improved code documentation (Doxygen `@file`/`@class`/`@param`/`@return` blocks on all headers; inline comments throughout `.cpp` files).
 *   [x] Split library code into multiple files (`.h`/`.cpp`) for better organization.
+*   [x] Cross-platform support via `#ifdef` board detection (ESP32, ESP8266, AVR, ARM, generic).
+*   [x] Custom `AstroMath` math library replacing `<cmath>` for full board compatibility.
+*   [x] Cross-platform persistent storage abstraction (`AstroStorage`).
+*   [x] Cross-platform audio engine (tone/noTone with no-op fallback).
 *   [ ] Add more examples demonstrating different features/hardware.
 
 ## Hardware Required (Current Example) ⚙️
 
-*   **ESP32 Development Board**
+*   **Any Arduino-compatible board** (ESP32, ESP8266, Arduino Uno/Nano/Mega, or similar)
 *   **SSD1306 OLED Display (128x64, I2C)**
 *   **Analog Joystick Module** (2-axis with push button switch)
 *   Breadboard and Jumper Wires
 
-*(Note: Future versions aim to support a wider range of hardware)*
+> **Board Compatibility:** The library automatically detects your board at compile time and uses the appropriate storage, audio, and math backends. No code changes are needed in the library itself — just provide the correct pin numbers for your board in your sketch.
+
+| Board | Storage | Audio | Math |
+|---|---|---|---|
+| ESP32 | Preferences (NVS) | tone()/noTone() | AstroMath |
+| ESP8266 | Stub (no save) | tone()/noTone() | AstroMath |
+| AVR (Uno/Nano/Mega) | EEPROM | tone()/noTone() | AstroMath |
+| ARM (Due, etc.) | Stub (no save) | tone()/noTone() | AstroMath |
+| Other | Stub (no save) | Stub (silent) | AstroMath |
 
 ## Dependencies 🔗
 
@@ -97,7 +115,9 @@ Requires the following libraries (install via Arduino Library Manager):
 1.  **Adafruit GFX Library**
 2.  **Adafruit SSD1306**
 
-*(Note: Dependencies may change as display/audio support is added)*
+> **No `<cmath>` dependency.** This library includes its own `AstroMath` module for math functions (sin, cos, sqrt, atan2, etc.), ensuring compatibility with all boards — including those that do not ship with `<cmath>` (e.g., AVR-based Arduinos).
+
+> **No `Preferences` dependency on non-ESP32 boards.** Storage is handled automatically at compile time: Preferences on ESP32, EEPROM on AVR, and a no-op stub elsewhere.
 
 ## Installation
 
@@ -107,7 +127,9 @@ Requires the following libraries (install via Arduino Library Manager):
 
 ## Hardware Setup / Wiring (Current Example) 🔌
 
-Connect components to your ESP32 as follows (Default pins for the basic example):
+> **Pin numbers must match your specific board.** Supply the correct pin numbers for your board in your sketch — the library accepts them as arguments and does not hard-code any pins.
+
+**ESP32 example (GPIO numbers):**
 
 | Component        | Pin Name | ESP32 Pin          | Notes                             |
 | ---------------- | -------- | ------------------ | --------------------------------- |
@@ -121,7 +143,19 @@ Connect components to your ESP32 as follows (Default pins for the basic example)
 | Analog Joystick  | VRy      | **GPIO 35**        |                                   |
 | Analog Joystick  | SW       | **GPIO 33**        |                                   |
 
-*(Note: Pin assignments can be changed in the example sketch but require code modification until input abstraction is complete)*
+**Arduino Uno/Nano example:**
+
+| Component        | Pin Name | Arduino Pin        | Notes                             |
+| ---------------- | -------- | ------------------ | --------------------------------- |
+| OLED Display     | VCC      | **5V or 3.3V**     | Check your module's voltage!      |
+| OLED Display     | GND      | GND                |                                   |
+| OLED Display     | SDA      | A4                 |                                   |
+| OLED Display     | SCL      | A5                 |                                   |
+| Analog Joystick  | VCC / +  | **5V**             |                                   |
+| Analog Joystick  | GND      | GND                |                                   |
+| Analog Joystick  | VRx      | **A0**             |                                   |
+| Analog Joystick  | VRy      | **A1**             |                                   |
+| Analog Joystick  | SW       | **D2**             |                                   |
 
 ## Basic Usage (Current Example)
 
@@ -129,7 +163,7 @@ Connect components to your ESP32 as follows (Default pins for the basic example)
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
-#include <AsteroidsGame.h> // Include the library
+#include <AstroLib.h> // Include the library
 
 // --- Display Setup ---
 #define OLED_RESET    -1
@@ -142,7 +176,7 @@ const int FIRE_BUTTON_PIN = 33;
 
 // --- Game Object ---
 // Pass the specific display object for now
-AsteroidsGame game(display);
+AstroLib game(display);
 
 // --- Setup ---
 void setup() {
@@ -154,7 +188,7 @@ void setup() {
     // Seed Random Generator
     randomSeed(millis());
     // Initialize the Game Logic
-    game.begin();
+    game.begin(-1); // Pass -1 to indicate no audio pin (or specify a pin if you have a buzzer connected)
     Serial.println("Asteroids Example Started");
 }
 

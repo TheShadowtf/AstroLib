@@ -1,18 +1,27 @@
+/**
+ * @file AstroLib.cpp
+ * @brief Implementation of the AstroLib Asteroids game engine.
+ *
+ * Contains all game logic: state machine, input processing, physics,
+ * collision detection, wave management, rendering, and persistent
+ * high-score storage via the AstroStorage abstraction.
+ */
 #include "AstroLib.h" // Includes GameData.h, AudioEngine.h indirectly via AstroLib.h
 
-// --- Preferences Namespace ---
-// Use a unique namespace for your application's preferences
-// to avoid collisions with other libraries/sketches.
+// --- Storage Keys ---
+// Namespace and key used to store the high score in persistent storage.
+// These strings must be unique across all libraries used in the same sketch.
 const char *PREFERENCES_NAMESPACE = "AstroLib";
-const char *PREF_KEY_HIGH_SCORE = "highScore";
+const char *PREF_KEY_HIGH_SCORE   = "highScore";
 
 // --- Constructor ---
-AstroLib::AstroLib(Adafruit_SSD1306 &disp) : display(disp), audio(), preferences(), // Initialize Preferences object
-                                             fireButtonPin(-1), hyperspaceButtonPin(-1),
-                                             currentState(START), score(0), lives(3), highScore(0), // Init highScore to 0 initially
-                                             fireButtonPressedLastFrame(false), hyperspaceButtonPressedLastFrame(false),
-                                             lastFireTime(0), shipSpawnTime(0), lastHyperspaceTime(0),
-                                             isThrusting(false)
+AstroLib::AstroLib(Adafruit_SSD1306 &disp)
+    : display(disp), audio(), storage(),           // Core dependencies
+      fireButtonPin(-1), hyperspaceButtonPin(-1),  // No buttons attached by default
+      currentState(START), score(0), lives(3), highScore(0),
+      fireButtonPressedLastFrame(false), hyperspaceButtonPressedLastFrame(false),
+      lastFireTime(0), shipSpawnTime(0), lastHyperspaceTime(0),
+      isThrusting(false)
 {
     ship.active = false;
 }
@@ -27,11 +36,10 @@ void AstroLib::begin(int audioPin)
     for (int i = 0; i < MAX_ASTEROIDS; ++i)
         asteroids[i].active = false;
 
-    // Initialize Preferences - MUST be done before accessing NVS
-    // The 'false' parameter indicates read/write mode.
-    preferences.begin(PREFERENCES_NAMESPACE, false);
+    // Initialize storage (Preferences/EEPROM/stub)
+    storage.begin(PREFERENCES_NAMESPACE, false);
 
-    // Load the high score from NVS AFTER beginning preferences
+    // Load the high score from storage AFTER beginning
     loadHighScore();
 
     resetGame(); // Sets up initial game state (doesn't reset loaded high score)
@@ -73,8 +81,10 @@ void AstroLib::resetHighScore()
 
 void AstroLib::update(int joyX, int joyY, bool joyButtonDown) {
     // --- Read Digital Buttons ---
-    bool digitalFireDown = (fireButtonPin >= 0) && (digitalRead(fireButtonPin) == LOW);
+    // LOW = pressed because pins are configured INPUT_PULLUP
+    bool digitalFireDown      = (fireButtonPin >= 0)      && (digitalRead(fireButtonPin) == LOW);
     bool digitalHyperspaceDown = (hyperspaceButtonPin >= 0) && (digitalRead(hyperspaceButtonPin) == LOW);
+    // Merge joystick button and dedicated fire button into one signal
     bool anyFireButtonDown = joyButtonDown || digitalFireDown;
 
     // --- State Transitions & Logic ---
@@ -98,11 +108,11 @@ void AstroLib::update(int joyX, int joyY, bool joyButtonDown) {
             if (lives <= 0 && !ship.active) {
                 // --- Game Over Transition ---
                 currentState = GAME_OVER;
-                // Update & Save High Score if needed
+                // Persist new high score if this run beat it
                 if (score > highScore) {
                     Serial.print("New High Score! "); Serial.println(score);
                     highScore = score;
-                    saveHighScore(); // <<< SAVE TO NVS
+                    saveHighScore();
                 }
                 fireButtonPressedLastFrame = true;
                 hyperspaceButtonPressedLastFrame = true;
@@ -163,6 +173,7 @@ void AstroLib::draw()
 // --- Core Logic ---
 void AstroLib::resetGame()
 {
+    // Reset gameplay counters (high score is NOT reset here)
     score = 0;
     lives = 3;
     ship.pos.x = SCREEN_WIDTH / 2.0f;
@@ -188,8 +199,10 @@ void AstroLib::resetGame()
         } while (sqrt(pow(spawnX - ship.pos.x, 2) + pow(spawnY - ship.pos.y, 2)) < ASTEROID_SIZE_LARGE * 2.5f);
         spawnAsteroid(ASTEROID_SIZE_LARGE, spawnX, spawnY);
     }
+    // Pre-set button states to "pressed" so first-frame release edge is not mis-detected
     fireButtonPressedLastFrame = true;
     hyperspaceButtonPressedLastFrame = true;
+    // Start hyperspace cooldown as already elapsed so the player can use it immediately
     lastHyperspaceTime = millis() - HYPERSPACE_COOLDOWN;
     isThrusting = false;
     audio.stopAllSounds();
@@ -207,11 +220,12 @@ void AstroLib::handleInput(int joyX, int joyY, bool anyFireButtonDown, bool digi
         return;
     }
 
-    // --- Rotation (Variable Speed) ---
-    int xDelta = joyX - JOYSTICK_CENTER;
+    // --- Rotation (Variable Speed based on joystick throw) ---
+    int xDelta = joyX - JOYSTICK_CENTER;  // Signed deviation from rest position
     float turnScale = 0.0f;
     if (abs(xDelta) > JOYSTICK_DEAD_ZONE)
     {
+        // Normalise throw distance to [0, 1] after removing the dead zone
         turnScale = (float)(abs(xDelta) - JOYSTICK_DEAD_ZONE) / (JOYSTICK_MAX_THROW - JOYSTICK_DEAD_ZONE);
         turnScale = max(0.0f, min(1.0f, turnScale));
         if (xDelta < 0)
@@ -228,8 +242,8 @@ void AstroLib::handleInput(int joyX, int joyY, bool anyFireButtonDown, bool digi
             ship.angle -= 2 * M_PI;
     }
 
-    // --- Thrust (Variable Speed & Sound) ---
-    int yDelta = joyY - JOYSTICK_CENTER;
+    // --- Thrust (Variable acceleration & pitch-mapped sound) ---
+    int yDelta = joyY - JOYSTICK_CENTER;  // Negative = joystick pushed forward (thrust)
     bool wantsToThrust = (yDelta < -JOYSTICK_DEAD_ZONE);
     float thrustScale = 0.0f;
     if (wantsToThrust)
@@ -250,7 +264,7 @@ void AstroLib::handleInput(int joyX, int joyY, bool anyFireButtonDown, bool digi
     // else if (wantsToThrust && isThrusting) { /* Optional: update pitch */ }
     isThrusting = wantsToThrust;
 
-    // --- Firing ---
+    // --- Firing (with debounce to prevent bullet spam) ---
     unsigned long currentTime = millis();
     if (anyFireButtonDown && !fireButtonPressedLastFrame && (currentTime - lastFireTime > FIRE_DEBOUNCE_DELAY))
     {
@@ -258,10 +272,12 @@ void AstroLib::handleInput(int joyX, int joyY, bool anyFireButtonDown, bool digi
         if (slot != -1)
         {
             GameObject &newBullet = bullets[slot];
+            // Spawn bullet just ahead of the ship nose so it clears the hitbox immediately
             float noseX = ship.pos.x + cos(ship.angle) * (ship.radius + 2);
             float noseY = ship.pos.y + sin(ship.angle) * (ship.radius + 2);
             newBullet.pos.x = noseX;
             newBullet.pos.y = noseY;
+            // Bullet inherits ship velocity so it feels "physics-correct"
             newBullet.vel.x = (cos(ship.angle) * BULLET_SPEED) + ship.vel.x;
             newBullet.vel.y = (sin(ship.angle) * BULLET_SPEED) + ship.vel.y;
             newBullet.angle = 0;
@@ -274,7 +290,7 @@ void AstroLib::handleInput(int joyX, int joyY, bool anyFireButtonDown, bool digi
         }
     }
 
-    // --- Hyperspace ---
+    // --- Hyperspace (rising-edge detection + cooldown gate) ---
     if (digitalHyperspaceDown && !hyperspaceButtonPressedLastFrame)
     {
         if (currentTime - lastHyperspaceTime > HYPERSPACE_COOLDOWN)
@@ -304,19 +320,15 @@ void AstroLib::triggerHyperspace()
 }
 
 void AstroLib::loadHighScore() {
-    // Load high score from NVS.
-    // The second argument to getInt is the default value if the key doesn't exist.
-    highScore = preferences.getInt(PREF_KEY_HIGH_SCORE, 0);
-    Serial.print("Loaded HS from NVS: "); Serial.println(highScore); // Debug
+    // Load high score from storage abstraction
+    highScore = storage.getInt(PREF_KEY_HIGH_SCORE, 0);
+    Serial.print("Loaded HS from storage: "); Serial.println(highScore); // Debug
 }
 
 void AstroLib::saveHighScore() {
-    // Save the current highScore variable to NVS
-    preferences.putInt(PREF_KEY_HIGH_SCORE, highScore);
-    Serial.print("Saved HS to NVS: "); Serial.println(highScore); // Debug
-    // Note: preferences.end() could be called if done saving, but keeping it open
-    // is fine if you might save other things later (like settings).
-    // If you call end(), you need to call begin() again before the next load/save.
+    // Save the current highScore variable to storage abstraction
+    storage.putInt(PREF_KEY_HIGH_SCORE, highScore);
+    Serial.print("Saved HS to storage: "); Serial.println(highScore); // Debug
 }
 
 void AstroLib::updateGameObjects()

@@ -3,7 +3,7 @@
 #include <Wire.h>
 #include <Adafruit_SSD1306.h>
 #include <Adafruit_GFX.h>
-#include <AsteroidsGame.h> // Include your new library
+#include <AstroLib.h> // Include your new library
 
 // --- Display Setup ---
 // #define SCREEN_WIDTH 128 // No longer needed here, defined in library .h
@@ -17,7 +17,7 @@ const int VRy_PIN = 35;
 const int FIRE_BUTTON_PIN = 33;
 
 // --- Game Object ---
-AsteroidsGame game(display);
+AstroLib game(display);
 
 // --- Setup ---
 void setup() {
@@ -41,7 +41,7 @@ void setup() {
     randomSeed(millis());      // Fallback if analog noise isn't great
 
     // Initialize the Game Logic via the library
-    game.begin();
+    game.begin(-1); // Pass -1 to indicate no audio pin (or specify a pin if you have a buzzer connected)
 
     Serial.println("Setup Complete. Starting Game...");
 }

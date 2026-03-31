@@ -1,3 +1,11 @@
+/**
+ * @file AudioEngine.cpp
+ * @brief Implementation of the cross-platform AudioEngine.
+ *
+ * Audio output is routed through Arduino's `tone()`/`noTone()` API.
+ * When ASTRO_TONE_SUPPORTED is 0 (unsupported board), all tone calls
+ * are compiled out, leaving the rest of the engine functional but silent.
+ */
 #include "AudioEngine.h"
 #include <Arduino.h>
 
@@ -69,15 +77,18 @@ void AudioEngine::playHyperspaceSound() {
 }
 
 void AudioEngine::startThrustSound(float intensity) {
-    if (!initialized || thrustSoundActive) return;
+    if (!initialized || thrustSoundActive) return; // Already playing — don't restart
     thrustSoundActive = true;
 
+    // Clamp intensity to [0, 1] and map it to the thrust frequency range
     intensity = max(0.0f, min(1.0f, intensity));
-    uint16_t thrustFreq = SND_THRUST_FREQ_LOW + (uint16_t)((SND_THRUST_FREQ_HIGH - SND_THRUST_FREQ_LOW) * intensity);
+    uint16_t thrustFreq = SND_THRUST_FREQ_LOW +
+        (uint16_t)((SND_THRUST_FREQ_HIGH - SND_THRUST_FREQ_LOW) * intensity);
 
+    // Only start the tone if no other sound is currently playing
     unsigned long currentTime = millis();
     if (soundEndTime == 0 || currentTime >= soundEndTime ) {
-        playTone(thrustFreq, 0);
+        playTone(thrustFreq, 0); // 0 duration = continuous
     }
 }
 
@@ -100,19 +111,18 @@ void AudioEngine::update() {
     if (!initialized) return;
     unsigned long currentTime = millis();
 
-    // Manage duration for short sounds
+    // Check if the current one-shot sound's duration has elapsed
     if (soundEndTime > 0 && currentTime >= soundEndTime) {
-        uint16_t freqJustEnded = currentContinuousFreq; // Might be 0 if tone() stopped it already
-        currentContinuousFreq = 0; // Mark no continuous tone playing
-        soundEndTime = 0; // Clear the end time
+        currentContinuousFreq = 0; // Mark: no continuous tone is playing
+        soundEndTime = 0;          // Clear the deadline
 
-        // If thrust is supposed to be active now, restart it
+        // If thrust was ongoing while the one-shot sound played, resume it now
         if (thrustSoundActive) {
-             startThrustSound(1.0f); // Restart at default intensity
+             startThrustSound(1.0f);
         }
     }
-    // Backup check if thrust should be on but nothing playing
+    // Failsafe: if thrust should be active but nothing is playing, restart it
     else if (thrustSoundActive && currentContinuousFreq == 0 && soundEndTime == 0) {
-        startThrustSound(1.0f); // Restart at default intensity
+        startThrustSound(1.0f);
     }
 }
